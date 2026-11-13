@@ -30,6 +30,8 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: write # para commitar os marts
+    outputs:
+      sincronizado: ${{ steps.sincronia.outputs.sincronizado }}
     steps:
       - uses: actions/checkout@v7
 
@@ -53,28 +55,44 @@ jobs:
           done
           exit 1
 
+      - name: Confere se os arquivos da ANEEL são da mesma publicação
+        # A relação principal e o arquivo técnico são publicados separados. Se um estiver
+        # mais novo que o outro, os testes do dbt falham; então só avisa e espera.
+        id: sincronia
+        run: python -m ingestao.sincronia
+
       - name: Instala pacotes do dbt
+        if: steps.sincronia.outputs.sincronizado == 'true'
         working-directory: transform
         run: dbt deps
 
       - name: Verifica se a ANEEL atualizou os dados
         # Só alerta: dado velho não deve parar o pipeline nem o commit que mantém o agendamento ativo
+        if: steps.sincronia.outputs.sincronizado == 'true'
         continue-on-error: true
         working-directory: transform
         run: dbt source freshness
 
       - name: dbt build (modelos e testes)
+        if: steps.sincronia.outputs.sincronizado == 'true'
         working-directory: transform
         run: dbt build
 
       - name: Commita os marts
+        # Roda mesmo quando o dbt foi pulado: sem marts novos o script não commita nada,
+        # mas ainda faz o commit que mantém o agendamento ativo (ver o script)
         run: bash scripts/commitar_marts.sh
 
   site:
     name: Build do site
     needs: dados
-    # Roda depois do job de dados, ou sozinho quando ele é pulado (push na main)
-    if: always() && (needs.dados.result == 'success' || needs.dados.result == 'skipped')
+    # Roda depois do job de dados, ou sozinho quando ele é pulado (push na main).
+    # Se a ANEEL está com os arquivos fora de sincronia, não há marts novos: não republica.
+    if: >-
+      always() && (
+        needs.dados.result == 'skipped' ||
+        (needs.dados.result == 'success' && needs.dados.outputs.sincronizado == 'true')
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
