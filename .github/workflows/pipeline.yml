@@ -43,7 +43,16 @@ jobs:
       - name: Instala dependências
         run: pip install -r requirements.txt
 
+      - name: Confere se o portal da ANEEL responde
+        # Desde 13/11/2026 o portal descarta conexões dos runners do GitHub. Sem esta checagem,
+        # cada execução gastava mais de 10 min em retentativas. Com o portal fora do ar, pula
+        # a ingestão, o dbt e o site e avisa (vira erro se os dados do site já têm mais de
+        # 75 dias). O passo de commit abaixo ainda roda, para manter o agendamento ativo.
+        id: portal
+        run: python -m ingestao.portal
+
       - name: Ingestão (ANEEL e IBGE)
+        if: steps.portal.outputs.acessivel == 'true'
         # Se o portal da ANEEL estiver instável, tenta de novo após 2 minutos (até 3 vezes)
         run: |
           for tentativa in 1 2 3; do
@@ -59,6 +68,7 @@ jobs:
         # A relação principal e o arquivo técnico são publicados separados. Se um estiver
         # mais novo que o outro, os testes do dbt falham; então só avisa e espera.
         id: sincronia
+        if: steps.portal.outputs.acessivel == 'true'
         run: python -m ingestao.sincronia
 
       - name: Instala pacotes do dbt

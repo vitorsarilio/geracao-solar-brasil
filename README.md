@@ -67,6 +67,7 @@ flowchart LR
 | **Dado bruto fora do git, marts dentro** | O bruto (~110 MB) é baixado de novo a cada execução. Os marts (~1 MB) ficam versionados: guardam o histórico e alimentam o site. |
 | **Commit só quando os marts mudam** | Os Parquet são determinísticos: a soma usa `DECIMAL` em vez de ponto flutuante, então o mesmo dado gera o mesmo arquivo. Se a ANEEL passar 45 dias sem publicar, um commit de verificação evita que o GitHub desative o agendamento (ele desativa após 60 dias sem atividade). |
 | **Espera a ANEEL quando os arquivos não batem** | A relação principal e o arquivo técnico são publicados separados. Se um estiver mais novo que o outro, o pipeline avisa, pula o dbt e mantém o site com os últimos marts consistentes, em vez de falhar ou publicar dado pela metade. |
+| **Checa o portal antes de baixar** | Desde 13/11/2026 o portal da ANEEL descarta conexões dos runners do GitHub. Em vez de gastar 10+ minutos em retentativas, o pipeline testa a conexão em ~30 s, pula a ingestão e avisa. Se o site ficar mais de 75 dias sem dados novos, a execução volta a falhar (vermelho). |
 | **URL da fonte descoberta pela API** | A ANEEL pode trocar o ID de cada arquivo; o pipeline procura o recurso pelo nome a cada execução. |
 | **Mês de referência calculado a partir dos dados** | As distribuidoras cadastram conexões com atraso (em out/2026, agosto tinha ~5% de um mês normal). O último mês com pelo menos 80% da média dos 12 anteriores vira referência; os seguintes aparecem como provisórios. Sem isso, o país inteiro pareceria em queda. |
 
