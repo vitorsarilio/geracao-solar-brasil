@@ -1,0 +1,47 @@
+name: Diagnóstico de rede (temporário)
+
+# Só manual. Mede se os runners do GitHub conseguem chegar no portal da ANEEL.
+# Será apagado depois do diagnóstico.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rede:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04, ubuntu-22.04]
+    steps:
+      - name: Quem somos
+        run: |
+          echo "IP público do runner: $(curl -s -m 15 https://api.ipify.org)"
+          curl -s -m 15 https://ipinfo.io/json | grep -E '"(ip|city|region|country|org)"' || true
+
+      - name: Controles (outros sites)
+        continue-on-error: true
+        run: |
+          for u in https://apisidra.ibge.gov.br/ https://dados.gov.br/ https://www.aneel.gov.br/ https://www2.aneel.gov.br/; do
+            curl -s -o /dev/null -m 25 --connect-timeout 15 -w "$u -> HTTP %{http_code} em %{time_total}s\n" "$u" || echo "$u -> FALHOU (curl $?)"
+          done
+
+      - name: Portal de dados abertos da ANEEL
+        continue-on-error: true
+        run: |
+          H=dadosabertos.aneel.gov.br
+          echo "DNS: $(getent ahostsv4 $H | head -1)"
+          nc -zv -w 10 200.198.220.169 443 || echo "porta 443: FALHOU"
+          nc -zv -w 10 200.198.220.169 80 || echo "porta 80: FALHOU"
+          curl -4 -s -o /dev/null -m 40 --connect-timeout 20 -w "https -> HTTP %{http_code} em %{time_total}s\n" "https://$H/api/3/action/package_show?id=relacao-de-empreendimentos-de-geracao-distribuida" || echo "https -> FALHOU (curl $?)"
+          curl -4 -s -o /dev/null -m 40 --connect-timeout 20 -w "http  -> HTTP %{http_code} em %{time_total}s\n" "http://$H/" || echo "http -> FALHOU (curl $?)"
+
+      - name: Caminho até o portal
+        continue-on-error: true
+        run: |
+          sudo apt-get install -y -qq traceroute > /dev/null 2>&1
+          sudo traceroute -T -p 443 -w 2 -q 1 -m 18 200.198.220.169 || true
